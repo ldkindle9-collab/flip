@@ -2,7 +2,7 @@ name: FLIP API16 Spike
 
 on:
   push:
-    branches: [ "work/flip-api16-spike" ]
+    branches: [ "work/flip-legacy-api16" ]
   workflow_dispatch:
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Lint
-        run: gradle --no-daemon :app:lintDebug
+        run: gradle --no-daemon :app:lintDebug :app:testDebugUnitTest
 
       - name: Build APK
         run: gradle --no-daemon :app:assembleDebug
@@ -51,7 +51,7 @@ jobs:
       - name: Upload spike artifact
         uses: actions/upload-artifact@v4
         with:
-          name: flip-api16-spike
+          name: flip-legacy-api16
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             apk-info.txt
