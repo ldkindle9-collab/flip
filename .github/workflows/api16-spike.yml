@@ -2,7 +2,7 @@ name: FLIP API16 Spike
 
 on:
   push:
-    branches: [ "work/flip-legacy-weather-5min" ]
+    branches: [ "work/flip-legacy-tls-diagnostic" ]
   workflow_dispatch:
 
 permissions:
