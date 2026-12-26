@@ -2,7 +2,7 @@ name: FLIP Weather 005
 
 on:
   push:
-    branches: [ "work/flip-weather-005" ]
+    branches: [ "work/flip-release-100" ]
   workflow_dispatch:
 
 permissions:
@@ -33,10 +33,14 @@ jobs:
         run: gradle --no-daemon :app:lintDebug :app:testDebugUnitTest
       - name: Build APK
         run: gradle --no-daemon :app:assembleDebug
+      - name: Build release (sem assinatura)
+        run: gradle --no-daemon :app:assembleRelease
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: flip-weather-005-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: flip-release-100-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 30
