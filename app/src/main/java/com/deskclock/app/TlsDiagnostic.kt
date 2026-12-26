@@ -24,6 +24,14 @@ object TlsDiagnostic {
             "Data/hora do aparelho: " +
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())
         )
+        // Inicializa a pilha do clima (instala o Conscrypt em API antiga)
+        // antes de listar os provedores, para o relatório refletir o uso real.
+        try {
+            SecureTls.socketFactory(context)
+        } catch (e: Exception) {
+            out.appendLine("Inicialização TLS do clima falhou: ${e.message}")
+        }
+        out.appendLine("Pilha TLS do clima: ${SecureTls.describe()}")
         out.appendLine("Provedores de segurança:")
         for (provider in Security.getProviders()) {
             out.appendLine("  ${provider.name} ${provider.version}")
