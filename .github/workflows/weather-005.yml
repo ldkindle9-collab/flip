@@ -2,7 +2,7 @@ name: FLIP Weather 005
 
 on:
   push:
-    branches: [ "work/flip-release-100" ]
+    branches: [ "work/flip-modern-weather-5min" ]
   workflow_dispatch:
 
 permissions:
