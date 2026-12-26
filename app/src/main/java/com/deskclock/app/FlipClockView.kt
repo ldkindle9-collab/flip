@@ -63,7 +63,7 @@ class FlipClockView(context: Context) : View(context) {
         handler.postDelayed(object : Runnable {
             override fun run() {
                 invalidate()
-                if (System.currentTimeMillis() - animationStart < 500L) {
+                if (System.currentTimeMillis() - animationStart < 350L) {
                     handler.postDelayed(this, 16L)
                 }
             }
@@ -101,7 +101,7 @@ class FlipClockView(context: Context) : View(context) {
         colonPaint.textSize = fontSize * 0.42f
 
         val progress = if (animationStart == 0L) 1f else
-            ((System.currentTimeMillis() - animationStart) / 500f).coerceIn(0f, 1f)
+            ((System.currentTimeMillis() - animationStart) / 350f).coerceIn(0f, 1f)
 
         var x = 0f
         for (i in 0 until 4) {

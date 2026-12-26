@@ -8,11 +8,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.deskclock.app"
+        applicationId = "com.deskclock.app.legacy"
         minSdk = 16
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.0.0-api16"
+        versionCode = 101
+        versionName = "1.0.0-legacy"
     }
 
     compileOptions {
@@ -29,4 +29,5 @@ android {
 
 // Sem dependências externas: apenas Kotlin stdlib (implícita) e a plataforma Android.
 dependencies {
+    testImplementation("junit:junit:4.13.2")
 }
