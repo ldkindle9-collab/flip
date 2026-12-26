@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var city: City? = null
     private var weather: WeatherData? = null
     private var isStaleCache = false
+    @Volatile private var weatherInFlight = false
 
     private lateinit var dateView: TextView
     private lateinit var clockView: FlipClockView
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
     private val weatherTick = object : Runnable {
         override fun run() {
             refreshWeather(false)
-            handler.postDelayed(this, 5 * 60 * 1000L)
+            handler.postDelayed(this, WeatherConfig.REFRESH_MILLIS)
         }
     }
 
@@ -297,10 +298,12 @@ class MainActivity : Activity() {
         val cached = weather
         val age = if (cached == null) Long.MAX_VALUE
             else System.currentTimeMillis() - cached.fetchedAtMillis
-        if (!force && cached != null && age < 30 * 60 * 1000L) {
+        if (!force && cached != null && age < WeatherConfig.REFRESH_MILLIS) {
             isStaleCache = false
             return
         }
+        if (weatherInFlight) return
+        weatherInFlight = true
         executor.execute {
             try {
                 val raw = WeatherApi.fetchForecastRaw(applicationContext, currentCity)
@@ -313,14 +316,17 @@ class MainActivity : Activity() {
                     renderWeather(null)
                 }
             } catch (e: Exception) {
+                android.util.Log.e("FLIP", "Falha clima: " + weatherErrorLabel(e), e)
                 handler.post {
                     if (weather != null) {
                         isStaleCache = true
                         renderWeather(null)
                     } else {
-                        renderWeather("Clima indisponível\nVerifique a conexão")
+                        renderWeather(weatherErrorLabel(e))
                     }
                 }
+            } finally {
+                weatherInFlight = false
             }
         }
     }

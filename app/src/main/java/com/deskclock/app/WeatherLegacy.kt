@@ -42,6 +42,11 @@ data class WeatherData(
     val nextDays: List<DayForecast>, val fetchedAtMillis: Long
 )
 
+object WeatherConfig {
+    const val REFRESH_MINUTES = 5L
+    const val REFRESH_MILLIS = REFRESH_MINUTES * 60L * 1000L
+}
+
 enum class WeatherKind {
     CLEAR_DAY, CLEAR_NIGHT, PARTLY_CLOUDY, CLOUDY, FOG,
     RAIN_LIGHT, RAIN_MODERATE, RAIN_HEAVY, THUNDERSTORM, SNOW
@@ -170,6 +175,14 @@ object SecureTls {
                 }
                 if (enabled.isNotEmpty()) {
                     socket.enabledProtocols = enabled.toTypedArray()
+                }
+                val strongCiphers = socket.supportedCipherSuites.filter { cipher ->
+                    !cipher.contains("NULL") && !cipher.contains("anon") &&
+                        !cipher.contains("RC4") && !cipher.contains("DES") &&
+                        !cipher.contains("MD5") && !cipher.contains("EXPORT")
+                }
+                if (strongCiphers.isNotEmpty()) {
+                    socket.enabledCipherSuites = strongCiphers.toTypedArray()
                 }
             }
             return socket
@@ -336,5 +349,23 @@ class WeatherStore(context: Context) {
         } catch (e: Exception) {
             null
         }
+    }
+}
+
+
+fun weatherErrorLabel(e: Exception): String {
+    val name = e.javaClass.simpleName
+    val message = e.message ?: ""
+    return when {
+        e is java.net.UnknownHostException -> "Falha de DNS"
+        e is java.net.SocketTimeoutException -> "Tempo esgotado (timeout)"
+        e is java.net.ConnectException -> "Falha de conexão"
+        name.contains("Certificate") || message.contains("cert", true) ->
+            "Falha de certificado TLS"
+        e is javax.net.ssl.SSLHandshakeException -> "Falha TLS (handshake)"
+        e is javax.net.ssl.SSLException -> "Falha TLS"
+        message.startsWith("HTTP ") -> "Erro ${message} da API"
+        e is org.json.JSONException -> "Resposta inválida da API"
+        else -> "Clima indisponível ($name)"
     }
 }

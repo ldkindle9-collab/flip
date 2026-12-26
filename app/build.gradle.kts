@@ -11,7 +11,7 @@ android {
         applicationId = "com.deskclock.app.legacy"
         minSdk = 16
         targetSdk = 35
-        versionCode = 102
+        versionCode = 103
         versionName = "1.0.0-legacy"
     }
 
