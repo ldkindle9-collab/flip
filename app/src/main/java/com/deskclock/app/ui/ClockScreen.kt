@@ -113,7 +113,7 @@ fun ClockScreen() {
             .pointerInput(Unit) {
                 detectTapGestures(onLongPress = { showSettings = true })
             }
-            .padding(horizontal = 22.dp, vertical = 18.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -148,9 +148,9 @@ fun ClockScreen() {
             )
         }
 
-        Spacer(Modifier.width(18.dp))
+        Spacer(Modifier.width(10.dp))
         Box(Modifier.width(1.dp).fillMaxHeight(0.78f).background(Color(0xFF24262B)))
-        Spacer(Modifier.width(18.dp))
+        Spacer(Modifier.width(10.dp))
         WeatherPanel(
             city = city,
             weather = weather,

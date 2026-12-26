@@ -12,8 +12,19 @@ android {
         applicationId = "com.deskclock.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.4.0-dev"
+        versionCode = 100
+        versionName = "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     buildFeatures { compose = true }

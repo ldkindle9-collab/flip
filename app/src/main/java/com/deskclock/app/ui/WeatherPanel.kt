@@ -52,7 +52,7 @@ fun WeatherPanel(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.clickable { onClick() }.padding(horizontal = 6.dp),
+        modifier = modifier.clickable { onClick() }.padding(horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
@@ -92,12 +92,16 @@ fun WeatherPanel(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val tempFont = (maxWidth.value * 0.42f).coerceIn(34f, 72f).sp
+                    val tempFont = (maxWidth.value * 0.54f).coerceIn(38f, 88f).sp
+                    val iconSize = (maxWidth.value * 0.46f).coerceIn(46f, 84f).dp
+                    val cityFont = (maxWidth.value * 0.095f).coerceIn(12f, 17f).sp
+                    val descFont = (maxWidth.value * 0.105f).coerceIn(13f, 18f).sp
+                    val secondaryFont = (maxWidth.value * 0.09f).coerceIn(12f, 16f).sp
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             city.name.uppercase(Locale("pt", "BR")),
                             color = SecondaryColor,
-                            fontSize = 13.sp,
+                            fontSize = cityFont,
                             letterSpacing = 1.5.sp,
                             textAlign = TextAlign.Center,
                             maxLines = 2
@@ -105,7 +109,7 @@ fun WeatherPanel(
                         Spacer(Modifier.height(8.dp))
                         WeatherIcon(
                             kind = weatherKind(weather.weatherCode, weather.isDay),
-                            modifier = Modifier.size(52.dp)
+                            modifier = Modifier.size(iconSize)
                         )
                         Text(
                             "${weather.temperature.roundToInt()}°",
@@ -117,25 +121,33 @@ fun WeatherPanel(
                         Text(
                             weatherDescription(weather.weatherCode, weather.isDay),
                             color = TempColor,
-                            fontSize = 14.sp,
+                            fontSize = descFont,
                             textAlign = TextAlign.Center,
-                            lineHeight = 17.sp
+                            lineHeight = descFont * 1.2f
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("SENSAÇÃO", color = SecondaryColor,
+                                    fontSize = 9.sp, letterSpacing = 1.sp)
+                                Text("${weather.apparentTemperature.roundToInt()}°",
+                                    color = TempColor, fontSize = secondaryFont)
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("UMIDADE", color = SecondaryColor,
+                                    fontSize = 9.sp, letterSpacing = 1.sp)
+                                Text("${weather.humidity}%",
+                                    color = TempColor, fontSize = secondaryFont)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "Sensação ${weather.apparentTemperature.roundToInt()}°",
+                            "${weather.todayMin.roundToInt()}°  /  ${weather.todayMax.roundToInt()}°",
                             color = SecondaryColor,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            "Umidade ${weather.humidity}%",
-                            color = SecondaryColor,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            "${weather.todayMin.roundToInt()}° / ${weather.todayMax.roundToInt()}°",
-                            color = SecondaryColor,
-                            fontSize = 14.sp
+                            fontSize = secondaryFont
                         )
                         Spacer(Modifier.height(8.dp))
                         val updated = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
@@ -168,20 +180,20 @@ fun WeatherPanel(
                         Text(
                             weekdayAbbrevPt(day.dateIso),
                             color = SecondaryColor,
-                            fontSize = 10.sp,
-                            lineHeight = 11.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 12.sp,
                             letterSpacing = 1.sp
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WeatherIcon(
                                 kind = weatherKind(day.weatherCode, true),
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 " ${day.tempMin.roundToInt()}°/${day.tempMax.roundToInt()}°",
                                 color = TempColor,
-                                fontSize = 12.sp,
-                                lineHeight = 13.sp
+                                fontSize = 14.sp,
+                                lineHeight = 15.sp
                             )
                         }
                     }
