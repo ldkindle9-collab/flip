@@ -7,6 +7,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +26,13 @@ import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.deskclock.app.weather.City
+import com.deskclock.app.weather.WeatherApi
+import com.deskclock.app.weather.WeatherData
+import com.deskclock.app.weather.WeatherStore
 
 internal val Background = Color(0xFF030405)
 internal val Plate = Color(0xFF000000)
@@ -31,6 +44,59 @@ internal val SecondaryText = Color(0xFFA3A3A3)
 fun ClockScreen() {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var showSettings by remember { mutableStateOf(false) }
+    var showCitySearch by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val store = remember { WeatherStore(context) }
+    var city by remember { mutableStateOf(store.loadCity()) }
+    var weather by remember { mutableStateOf(store.loadCached()) }
+    var weatherStatus by remember { mutableStateOf<String?>(null) }
+    var isStaleCache by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun refreshWeather(force: Boolean = false) {
+        val currentCity = city ?: return
+        val cached = weather
+        val age = if (cached == null) Long.MAX_VALUE
+            else System.currentTimeMillis() - cached.fetchedAtMillis
+        if (!force && cached != null && age < 30 * 60 * 1000L) {
+            isStaleCache = false
+            return
+        }
+        scope.launch {
+            try {
+                val raw = withContext(Dispatchers.IO) { WeatherApi.fetchForecastRaw(currentCity) }
+                val fetchedAt = System.currentTimeMillis()
+                val parsed = WeatherApi.parseForecast(raw, fetchedAt)
+                store.saveForecast(raw, fetchedAt)
+                weather = parsed
+                weatherStatus = null
+                isStaleCache = false
+            } catch (e: Exception) {
+                if (weather != null) {
+                    isStaleCache = true
+                } else {
+                    weatherStatus = "Clima indisponível\nVerifique a conexão"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(city) {
+        refreshWeather()
+        while (true) {
+            delay(5 * 60 * 1000L)
+            refreshWeather()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshWeather()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -54,9 +120,9 @@ fun ClockScreen() {
             modifier = Modifier.weight(4f).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Área principal: 20% da altura para dia/data (topo), 80% para o relógio.
+            // Área principal: 10% da altura para dia/data (topo), 90% para o relógio.
             BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth().weight(2f),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center
             ) {
                 val locale = Locale("pt", "BR")
@@ -64,7 +130,7 @@ fun ClockScreen() {
                 val month = now.month.getDisplayName(TextStyle.FULL, locale)
                 val dateText = "$weekday | ${now.dayOfMonth} de $month de ${now.year}"
                     .uppercase(locale)
-                val dateFontSize = (maxWidth.value / 19f).coerceIn(15f, 40f).sp
+                val dateFontSize = (maxWidth.value / 22f).coerceIn(13f, 34f).sp
                 Text(
                     text = dateText,
                     color = Color(0xFFD6D6D6),
@@ -78,14 +144,21 @@ fun ClockScreen() {
             FlipClock(
                 hour = now.hour.toString().padStart(2, '0'),
                 minute = now.minute.toString().padStart(2, '0'),
-                modifier = Modifier.fillMaxWidth().weight(8f)
+                modifier = Modifier.fillMaxWidth().weight(9f)
             )
         }
 
         Spacer(Modifier.width(18.dp))
         Box(Modifier.width(1.dp).fillMaxHeight(0.78f).background(Color(0xFF24262B)))
         Spacer(Modifier.width(18.dp))
-        WeatherPlaceholder(Modifier.weight(1f).fillMaxHeight())
+        WeatherPanel(
+            city = city,
+            weather = weather,
+            statusText = weatherStatus,
+            isStaleCache = isStaleCache,
+            onClick = { showCitySearch = true },
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        )
     }
 
     if (showSettings) {
@@ -93,30 +166,121 @@ fun ClockScreen() {
             onDismissRequest = { showSettings = false },
             containerColor = Color(0xFF15181E),
             title = { Text("FLIP", color = MainText) },
-            text = { Text("Configurações serão adicionadas na próxima etapa.", color = SecondaryText) },
+            text = {
+                Column {
+                    Text(
+                        "Cidade do clima: " + (city?.let { it.name + ", " + it.country }
+                            ?: "não selecionada"),
+                        color = SecondaryText
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Dados meteorológicos: Open-Meteo (CC BY 4.0)\n" +
+                            "open-meteo.com — sem cadastro, sem rastreamento.",
+                        color = SecondaryText,
+                        fontSize = 12.sp
+                    )
+                }
+            },
             confirmButton = {
+                TextButton(onClick = {
+                    showSettings = false
+                    showCitySearch = true
+                }) { Text("Alterar cidade", color = MainText) }
+            },
+            dismissButton = {
                 TextButton(onClick = { showSettings = false }) {
                     Text("Fechar", color = MainText)
                 }
             }
         )
     }
+
+    if (showCitySearch) {
+        CitySearchDialog(
+            onDismiss = { showCitySearch = false },
+            onCitySelected = { selected ->
+                store.saveCity(selected)
+                city = selected
+                weather = null
+                weatherStatus = "Carregando clima…"
+                isStaleCache = false
+                showCitySearch = false
+            }
+        )
+    }
 }
 
 @Composable
-private fun WeatherPlaceholder(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("CLIMA", color = SecondaryText, fontSize = 13.sp, letterSpacing = 3.sp)
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Em breve",
-            color = SecondaryText,
-            fontSize = 15.sp,
-            textAlign = TextAlign.Center
-        )
-    }
+private fun CitySearchDialog(
+    onDismiss: () -> Unit,
+    onCitySelected: (City) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<City>>(emptyList()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF15181E),
+        title = { Text("Cidade do clima", color = MainText) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Nome da cidade") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    enabled = !searching && query.isNotBlank(),
+                    onClick = {
+                        searching = true
+                        message = null
+                        scope.launch {
+                            try {
+                                val found = withContext(Dispatchers.IO) {
+                                    WeatherApi.searchCities(query)
+                                }
+                                results = found
+                                if (found.isEmpty()) message = "Cidade não encontrada."
+                            } catch (e: Exception) {
+                                message = "Busca indisponível. Verifique a conexão."
+                            } finally {
+                                searching = false
+                            }
+                        }
+                    }
+                ) { Text(if (searching) "Buscando…" else "Buscar", color = MainText) }
+                message?.let { Text(it, color = SecondaryText, fontSize = 13.sp) }
+                results.forEach { result ->
+                    Text(
+                        text = listOf(result.name, result.region, result.country)
+                            .filter { it.isNotBlank() }.joinToString(", "),
+                        color = MainText,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onCitySelected(result) }
+                            .padding(vertical = 10.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "A cidade é salva só neste aparelho. Nenhuma localização " +
+                        "é enviada sem você escolher.",
+                    color = SecondaryText,
+                    fontSize = 11.sp
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar", color = MainText) }
+        }
+    )
 }
