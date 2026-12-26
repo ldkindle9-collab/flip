@@ -341,6 +341,7 @@ class MainActivity : Activity() {
                     "Sem cadastro, sem rastreamento."
             )
             .setPositiveButton("Alterar cidade") { _, _ -> showCitySearch() }
+            .setNeutralButton("Diagnóstico TLS") { _, _ -> runTlsDiagnostic() }
             .setNegativeButton("Fechar", null)
             .show()
     }
@@ -435,5 +436,29 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+    }
+
+
+    private fun runTlsDiagnostic() {
+        Toast.makeText(this, "Diagnosticando conexão…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            val report = TlsDiagnostic.run(applicationContext)
+            android.util.Log.i("FLIP", report)
+            handler.post {
+                val scroll = android.widget.ScrollView(this)
+                val textView = TextView(this).apply {
+                    text = report
+                    textSize = 11f
+                    setTextIsSelectable(true)
+                    setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+                }
+                scroll.addView(textView)
+                AlertDialog.Builder(this)
+                    .setTitle("Diagnóstico TLS")
+                    .setView(scroll)
+                    .setPositiveButton("Fechar", null)
+                    .show()
+            }
+        }
     }
 }
