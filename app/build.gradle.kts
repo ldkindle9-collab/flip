@@ -11,7 +11,7 @@ android {
         applicationId = "com.deskclock.app.legacy"
         minSdk = 16
         targetSdk = 35
-        versionCode = 104
+        versionCode = 105
         versionName = "1.0.0-legacy"
     }
 
@@ -27,7 +27,9 @@ android {
     }
 }
 
-// Sem dependências externas: apenas Kotlin stdlib (implícita) e a plataforma Android.
+// Conscrypt 2.5.2 (Apache-2.0, minSdk 16): pilha TLS moderna embarcada para
+// o Android 4.1, cujas cifras CBC/SHA-1 são recusadas pelos servidores atuais.
 dependencies {
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
     testImplementation("junit:junit:4.13.2")
 }
