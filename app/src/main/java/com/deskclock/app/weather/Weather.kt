@@ -11,6 +11,11 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+object WeatherConfig {
+    const val REFRESH_MINUTES = 5L
+    const val REFRESH_MILLIS = REFRESH_MINUTES * 60L * 1000L
+}
+
 data class City(
     val name: String,
     val region: String,

@@ -33,6 +33,7 @@ import com.deskclock.app.weather.City
 import com.deskclock.app.weather.WeatherApi
 import com.deskclock.app.weather.WeatherData
 import com.deskclock.app.weather.WeatherStore
+import com.deskclock.app.weather.WeatherConfig
 
 internal val Background = Color(0xFF030405)
 internal val Plate = Color(0xFF000000)
@@ -51,6 +52,7 @@ fun ClockScreen() {
     var weather by remember { mutableStateOf(store.loadCached()) }
     var weatherStatus by remember { mutableStateOf<String?>(null) }
     var isStaleCache by remember { mutableStateOf(false) }
+    var weatherInFlight by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refreshWeather(force: Boolean = false) {
@@ -58,10 +60,12 @@ fun ClockScreen() {
         val cached = weather
         val age = if (cached == null) Long.MAX_VALUE
             else System.currentTimeMillis() - cached.fetchedAtMillis
-        if (!force && cached != null && age < 30 * 60 * 1000L) {
+        if (!force && cached != null && age < WeatherConfig.REFRESH_MILLIS) {
             isStaleCache = false
             return
         }
+        if (weatherInFlight) return
+        weatherInFlight = true
         scope.launch {
             try {
                 val raw = withContext(Dispatchers.IO) { WeatherApi.fetchForecastRaw(currentCity) }
@@ -72,11 +76,14 @@ fun ClockScreen() {
                 weatherStatus = null
                 isStaleCache = false
             } catch (e: Exception) {
+                android.util.Log.e("FLIP", "Falha clima", e)
                 if (weather != null) {
                     isStaleCache = true
                 } else {
                     weatherStatus = "Clima indisponível\nVerifique a conexão"
                 }
+            } finally {
+                weatherInFlight = false
             }
         }
     }
@@ -84,7 +91,7 @@ fun ClockScreen() {
     LaunchedEffect(city) {
         refreshWeather()
         while (true) {
-            delay(5 * 60 * 1000L)
+            delay(WeatherConfig.REFRESH_MILLIS)
             refreshWeather()
         }
     }
