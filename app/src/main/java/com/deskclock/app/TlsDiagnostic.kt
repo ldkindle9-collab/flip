@@ -45,15 +45,21 @@ object TlsDiagnostic {
             appendException(out, e)
             return
         }
+        var tcpSocket: Socket? = null
         try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, 443), 10000)
-                out.appendLine("TCP 443: OK (${socket.remoteSocketAddress})")
-            }
+            tcpSocket = Socket()
+            tcpSocket.connect(InetSocketAddress(host, 443), 10000)
+            out.appendLine("TCP 443: OK (${tcpSocket.remoteSocketAddress})")
         } catch (e: Exception) {
             out.appendLine("TCP 443: FALHOU")
             appendException(out, e)
             return
+        } finally {
+            try {
+                tcpSocket?.close()
+            } catch (e: Exception) {
+                // fechamento do diagnóstico
+            }
         }
         var sslSocket: SSLSocket? = null
         try {
