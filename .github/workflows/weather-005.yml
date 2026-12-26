@@ -1,6 +1,8 @@
 name: FLIP Weather 005
 
 on:
+  push:
+    branches: [ "work/flip-weather-005" ]
   workflow_dispatch:
 
 permissions:
