@@ -1,16 +1,20 @@
 package com.deskclock.app
 
 import android.content.Context
+import android.os.Build
+import org.conscrypt.Conscrypt
 import org.json.JSONObject
-import java.io.BufferedReader
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyStore
+import java.security.Provider
+import java.security.Security
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -19,6 +23,7 @@ import java.util.Calendar
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
@@ -96,13 +101,42 @@ fun weekdayAbbrevPt(dateIso: String): String {
 }
 
 /**
- * TLS seguro no API 16: habilita TLS 1.2 (existe, mas vem desligado) e
- * acrescenta a raiz ISRG Root X1 (Let's Encrypt, ausente no Android 4.1)
- * como confiança adicional, sem remover a validação do sistema e sem
- * aceitar certificados inválidos.
+ * TLS seguro no API 16: o diagnóstico no Diamond_Lite provou que a pilha
+ * do Android 4.1 só oferece cifras CBC/SHA-1, recusadas com
+ * handshake_failure pelos servidores atuais. Por isso, em API < 21,
+ * embarcamos o Conscrypt 2.5.2 (pilha TLS moderna, cifras GCM/ChaCha).
+ * A confiança continua sendo a do sistema somada à raiz ISRG Root X1
+ * (Let's Encrypt, ausente no Android 4.1) embarcada: nenhuma validação
+ * é removida e nenhum certificado inválido é aceito.
  */
 object SecureTls {
     @Volatile private var factory: SSLSocketFactory? = null
+    @Volatile private var providerDescription: String = "não inicializado"
+
+    fun describe(): String = providerDescription
+
+    /**
+     * Instala o Conscrypt como provedor principal somente em Android
+     * antigo. Retorna o provedor instalado, ou null para usar a pilha
+     * do sistema (API >= 21 ou falha ao carregar a biblioteca nativa).
+     */
+    private fun installConscryptIfLegacy(): Provider? {
+        if (Build.VERSION.SDK_INT >= 21) {
+            providerDescription = "pilha do sistema (API ${Build.VERSION.SDK_INT})"
+            return null
+        }
+        return try {
+            val provider = Conscrypt.newProvider()
+            Security.insertProviderAt(provider, 1)
+            providerDescription =
+                "Conscrypt embarcado (${provider.name} ${provider.version})"
+            provider
+        } catch (e: Throwable) {
+            providerDescription =
+                "Conscrypt indisponível (${e.javaClass.simpleName}); pilha do sistema"
+            null
+        }
+    }
 
     fun socketFactory(context: Context): SSLSocketFactory {
         factory?.let { return it }
@@ -122,10 +156,17 @@ object SecureTls {
                 null
             }
             val composite = CompositeTrustManager(systemTm, bundledTm)
-            val sslContext = try {
-                SSLContext.getInstance("TLSv1.2")
-            } catch (e: Exception) {
-                SSLContext.getInstance("TLS")
+            // Trust managers criados antes de instalar o Conscrypt, para
+            // preservar exatamente a confiança do sistema + ISRG embarcada.
+            val provider = installConscryptIfLegacy()
+            val sslContext = if (provider != null) {
+                SSLContext.getInstance("TLS", provider)
+            } else {
+                try {
+                    SSLContext.getInstance("TLSv1.2")
+                } catch (e: Exception) {
+                    SSLContext.getInstance("TLS")
+                }
             }
             sslContext.init(null, arrayOf<TrustManager>(composite), null)
             val wrapped = Tls12SocketFactory(sslContext.socketFactory)
@@ -195,12 +236,20 @@ object SecureTls {
         override fun createSocket(): Socket = enable(delegate.createSocket())
         override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket {
             val socket = delegate.createSocket(s, host, port, autoClose)
-            // SNI no API 16: método interno do socket OpenSSL/Conscrypt.
-            try {
-                val method = socket.javaClass.getMethod("setHostname", String::class.java)
-                method.invoke(socket, host)
-            } catch (e: Exception) {
-                // Sem SNI disponível; validação de certificado continua ativa.
+            // SNI explícito: sem ele o servidor pode recusar ou entregar
+            // certificado de outro nome. Validação continua ativa.
+            if (socket is SSLSocket) {
+                try {
+                    Conscrypt.setHostname(socket, host)
+                } catch (e: Throwable) {
+                    try {
+                        val method =
+                            socket.javaClass.getMethod("setHostname", String::class.java)
+                        method.invoke(socket, host)
+                    } catch (ignored: Exception) {
+                        // Sem SNI disponível nesta pilha.
+                    }
+                }
             }
             return enable(socket)
         }
@@ -218,22 +267,139 @@ object SecureTls {
 }
 
 object WeatherApi {
+    /**
+     * HTTPS manual sobre SSLSocket: no Android 4.1 o HttpsURLConnection
+     * cria o socket sem informar o hostname à fábrica, o que impede o
+     * SNI com a pilha embarcada. Aqui o socket nasce com hostname (SNI),
+     * o handshake valida a cadeia (sistema + ISRG) e o hostname é
+     * verificado explicitamente antes de qualquer dado ser aceito.
+     */
     private fun getText(context: Context, urlText: String): String {
-        val connection = URL(urlText).openConnection() as HttpsURLConnection
-        connection.sslSocketFactory = SecureTls.socketFactory(context)
-        connection.requestMethod = "GET"
-        connection.connectTimeout = 12000
-        connection.readTimeout = 12000
-        connection.setRequestProperty("Accept", "application/json")
-        connection.setRequestProperty("User-Agent", "FLIP-Android (open source desk clock)")
+        val url = URL(urlText)
+        require(url.protocol == "https") { "Somente HTTPS" }
+        val host = url.host
+        val port = if (url.port == -1) 443 else url.port
+        val path = StringBuilder()
+            .append(if (url.path.isNullOrEmpty()) "/" else url.path)
+            .apply { if (url.query != null) append('?').append(url.query) }
+            .toString()
+        val plain = Socket()
+        plain.connect(InetSocketAddress(host, port), 12000)
+        var ssl: SSLSocket? = null
         try {
-            val code = connection.responseCode
+            ssl = SecureTls.socketFactory(context)
+                .createSocket(plain, host, port, true) as SSLSocket
+            ssl.soTimeout = 12000
+            ssl.startHandshake()
+            val verified = HttpsURLConnection.getDefaultHostnameVerifier()
+                .verify(host, ssl.session)
+            if (!verified) {
+                throw SSLPeerUnverifiedException(
+                    "Hostname verification failed: $host"
+                )
+            }
+            val request = "GET $path HTTP/1.1\r\n" +
+                "Host: $host\r\n" +
+                "Accept: application/json\r\n" +
+                "Accept-Encoding: identity\r\n" +
+                "User-Agent: FLIP-Android (open source desk clock)\r\n" +
+                "Connection: close\r\n\r\n"
+            ssl.outputStream.write(request.toByteArray(Charsets.UTF_8))
+            ssl.outputStream.flush()
+            val input = BufferedInputStream(ssl.inputStream)
+            val statusLine = readLine(input)
+                ?: throw IllegalStateException("Resposta vazia")
+            val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+                ?: throw IllegalStateException("Resposta inválida: $statusLine")
+            val headers = mutableMapOf<String, String>()
+            while (true) {
+                val line = readLine(input) ?: break
+                if (line.isEmpty()) break
+                val sep = line.indexOf(':')
+                if (sep > 0) {
+                    headers[line.substring(0, sep).trim().lowercase(Locale.US)] =
+                        line.substring(sep + 1).trim()
+                }
+            }
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            return BufferedReader(InputStreamReader(connection.inputStream, "UTF-8"))
-                .use { it.readText() }
+            val body = when {
+                headers["transfer-encoding"]?.contains("chunked") == true ->
+                    readChunked(input)
+                headers["content-length"] != null ->
+                    readExactly(input, headers.getValue("content-length").toInt())
+                else -> readToEnd(input)
+            }
+            return String(body, Charsets.UTF_8)
         } finally {
-            connection.disconnect()
+            try {
+                ssl?.close()
+            } catch (e: Exception) {
+                // fechamento da conexão do clima
+            }
+            try {
+                plain.close()
+            } catch (e: Exception) {
+                // idem
+            }
         }
+    }
+
+    private fun readLine(input: InputStream): String? {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (out.size() == 0) null
+                else String(out.toByteArray(), Charsets.UTF_8)
+            }
+            if (b == '\n'.code) break
+            if (b != '\r'.code) out.write(b)
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
+    private fun readExactly(input: InputStream, count: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var remaining = count
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+            if (read == -1) break
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
+    private fun readChunked(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val sizeLine = readLine(input) ?: break
+            val size = sizeLine.substringBefore(';').trim()
+                .toIntOrNull(16) ?: break
+            if (size == 0) {
+                // Consome trailers até a linha vazia.
+                while (true) {
+                    val trailer = readLine(input) ?: break
+                    if (trailer.isEmpty()) break
+                }
+                break
+            }
+            out.write(readExactly(input, size))
+            readLine(input) // CRLF após cada chunk
+        }
+        return out.toByteArray()
+    }
+
+    private fun readToEnd(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     fun searchCities(context: Context, query: String): List<City> {
