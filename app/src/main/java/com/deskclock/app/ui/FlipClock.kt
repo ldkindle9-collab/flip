@@ -22,21 +22,37 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun FlipClock(hour: String, minute: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        FlipDigit(hour[0].toString(), Modifier.weight(1f))
-        FlipDigit(hour[1].toString(), Modifier.weight(1f))
-        Text(":", color = MainText, fontSize = 70.sp, fontWeight = FontWeight.Light)
-        FlipDigit(minute[0].toString(), Modifier.weight(1f))
-        FlipDigit(minute[1].toString(), Modifier.weight(1f))
+    BoxWithConstraints(modifier = modifier) {
+        // Dígitos dimensionados pela área real: preencher os 80% do relógio
+        // sem cortar, em qualquer tela/densidade.
+        val spacing = 9.dp
+        val colonWidth = maxWidth * 0.055f
+        val plateWidth = (maxWidth - colonWidth - spacing * 3) / 4
+        val plateHeight = maxHeight * 0.96f
+        val digitFontSize = minOf(plateWidth.value * 1.38f, plateHeight.value * 1.18f).sp
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing)
+        ) {
+            FlipDigit(hour[0].toString(), digitFontSize, Modifier.weight(1f))
+            FlipDigit(hour[1].toString(), digitFontSize, Modifier.weight(1f))
+            Text(
+                ":",
+                color = MainText,
+                fontSize = digitFontSize * 0.42f,
+                fontWeight = FontWeight.Light,
+                modifier = Modifier.width(colonWidth),
+                textAlign = TextAlign.Center
+            )
+            FlipDigit(minute[0].toString(), digitFontSize, Modifier.weight(1f))
+            FlipDigit(minute[1].toString(), digitFontSize, Modifier.weight(1f))
+        }
     }
 }
 
 @Composable
-fun FlipDigit(value: String, modifier: Modifier = Modifier) {
+fun FlipDigit(value: String, digitFontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier) {
     var previous by remember { mutableStateOf(value) }
     var turning by remember { mutableStateOf(false) }
 
@@ -57,7 +73,7 @@ fun FlipDigit(value: String, modifier: Modifier = Modifier) {
 
     Box(
         modifier = modifier
-            .fillMaxHeight(0.78f)
+            .fillMaxHeight(0.96f)
             .clip(RoundedCornerShape(7.dp))
             .background(Plate)
             .graphicsLayer {
@@ -69,8 +85,8 @@ fun FlipDigit(value: String, modifier: Modifier = Modifier) {
         Text(
             text = value,
             color = MainText,
-            fontSize = 110.sp,
-            lineHeight = 112.sp,
+            fontSize = digitFontSize,
+            lineHeight = digitFontSize * 1.02f,
             fontWeight = FontWeight.Light,
             fontFamily = FontFamily.SansSerif,
             textAlign = TextAlign.Center,

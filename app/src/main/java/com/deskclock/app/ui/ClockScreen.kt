@@ -52,23 +52,33 @@ fun ClockScreen() {
     ) {
         Column(
             modifier = Modifier.weight(4f).fillMaxHeight(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Área principal: 20% da altura para dia/data (topo), 80% para o relógio.
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().weight(2f),
+                contentAlignment = Alignment.Center
+            ) {
+                val locale = Locale("pt", "BR")
+                val weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+                val month = now.month.getDisplayName(TextStyle.FULL, locale)
+                val dateText = "$weekday | ${now.dayOfMonth} de $month de ${now.year}"
+                    .uppercase(locale)
+                val dateFontSize = (maxWidth.value / 19f).coerceIn(15f, 40f).sp
+                Text(
+                    text = dateText,
+                    color = Color(0xFFD6D6D6),
+                    fontSize = dateFontSize,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = 2.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+            }
             FlipClock(
                 hour = now.hour.toString().padStart(2, '0'),
                 minute = now.minute.toString().padStart(2, '0'),
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            )
-            val weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale("pt", "BR"))
-                .replaceFirstChar { it.uppercase(Locale("pt", "BR")) }
-            Text(
-                text = "${now.dayOfMonth.toString().padStart(2, '0')}/${now.monthValue.toString().padStart(2, '0')} - $weekday",
-                color = SecondaryText,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.3.sp,
-                modifier = Modifier.padding(top = 12.dp)
+                modifier = Modifier.fillMaxWidth().weight(8f)
             )
         }
 
@@ -82,7 +92,7 @@ fun ClockScreen() {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             containerColor = Color(0xFF15181E),
-            title = { Text("Desk Clock", color = MainText) },
+            title = { Text("FLIP", color = MainText) },
             text = { Text("Configurações serão adicionadas na próxima etapa.", color = SecondaryText) },
             confirmButton = {
                 TextButton(onClick = { showSettings = false }) {
@@ -100,16 +110,13 @@ private fun WeatherPlaceholder(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("CLIMA", color = SecondaryText, fontSize = 11.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(12.dp))
-        Text("--°", color = MainText, fontSize = 42.sp, fontWeight = FontWeight.Light)
-        Spacer(Modifier.height(8.dp))
-        Text("Aguardando localização", color = SecondaryText, fontSize = 11.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(18.dp))
-        Text("MIN   --°", color = SecondaryText, fontSize = 12.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("MAX   --°", color = SecondaryText, fontSize = 12.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("UMID.  --%", color = SecondaryText, fontSize = 12.sp)
+        Text("CLIMA", color = SecondaryText, fontSize = 13.sp, letterSpacing = 3.sp)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Em breve",
+            color = SecondaryText,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
