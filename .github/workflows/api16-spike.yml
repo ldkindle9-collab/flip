@@ -2,7 +2,7 @@ name: FLIP API16 Spike
 
 on:
   push:
-    branches: [ "work/flip-legacy-tls-diagnostic" ]
+    branches: [ "work/flip-legacy-conscrypt" ]
   workflow_dispatch:
 
 permissions:
