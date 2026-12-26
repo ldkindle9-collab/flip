@@ -1,126 +1,412 @@
 package com.deskclock.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
-import android.os.Build
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
- * FLIP — prova de compatibilidade API 16 (Missão Técnica 002).
- *
- * Tela mínima em Android Views tradicionais, sem Compose e sem AndroidX.
- * Não é a interface definitiva: sem animação flip, clima, localização,
- * configurações ou modo noturno.
+ * FLIP para Android 4.1.1 (API 16) até moderno: Views + Canvas,
+ * sem Compose/AndroidX. Layout 80/20, data 10% no topo, relógio 90%,
+ * painel de clima 90% atual + 10% próximos dois dias.
  */
 class MainActivity : Activity() {
-
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var timeView: TextView
+    private val executor = Executors.newSingleThreadExecutor()
+    private lateinit var store: WeatherStore
+    private var city: City? = null
+    private var weather: WeatherData? = null
+    private var isStaleCache = false
+
     private lateinit var dateView: TextView
+    private lateinit var clockView: FlipClockView
+    private lateinit var cityView: TextView
+    private lateinit var iconView: WeatherIconView
+    private lateinit var tempView: TextView
+    private lateinit var descView: TextView
+    private lateinit var feelsView: TextView
+    private lateinit var humidityView: TextView
+    private lateinit var minMaxView: TextView
+    private lateinit var updatedView: TextView
+    private lateinit var forecastRow: LinearLayout
 
     private val tick = object : Runnable {
         override fun run() {
-            updateClock()
-            val now = System.currentTimeMillis()
-            val delay = 60_000L - (now % 60_000L)
-            handler.postDelayed(this, if (delay < 250L) delay + 60_000L else delay)
+            updateClockAndDate()
+            val millisToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
+            handler.postDelayed(this, millisToNextMinute.coerceAtLeast(250L))
+        }
+    }
+    private val weatherTick = object : Runnable {
+        override fun run() {
+            refreshWeather(false)
+            handler.postDelayed(this, 5 * 60 * 1000L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemUi()
-
-        val metrics = resources.displayMetrics
-        val base = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
-
-        val titleView = TextView(this).apply {
-            text = "FLIP"
-            setTextColor(Color.rgb(163, 163, 163))
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.07f)
-            gravity = Gravity.CENTER
-            if (Build.VERSION.SDK_INT >= 21) letterSpacing = 0.35f
-        }
-        timeView = TextView(this).apply {
-            setTextColor(Color.rgb(245, 245, 245))
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.42f)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-        }
-        dateView = TextView(this).apply {
-            setTextColor(Color.rgb(163, 163, 163))
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.075f)
-            gravity = Gravity.CENTER
-        }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(3, 4, 5))
-            val pad = (base * 0.05f).toInt()
-            setPadding(pad, pad, pad, pad)
-            addView(titleView, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-            addView(timeView, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-            addView(dateView, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        setContentView(root)
-        updateClock()
+        store = WeatherStore(this)
+        city = store.loadCity()
+        weather = store.loadCached()
+        setContentView(buildLayout())
+        renderWeather(null)
+        updateClockAndDate()
     }
 
     override fun onResume() {
         super.onResume()
-        hideSystemUi()
-        handler.removeCallbacks(tick)
         handler.post(tick)
+        handler.post(weatherTick)
     }
 
     override fun onPause() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(weatherTick)
         super.onPause()
     }
 
-    private fun updateClock() {
-        val calendar = Calendar.getInstance()
-        val locale = Locale("pt", "BR")
-        timeView.text = SimpleDateFormat("HH:mm", locale).format(calendar.time)
-        val date = SimpleDateFormat("dd/MM - EEEE", locale).format(calendar.time)
-        dateView.text = date.replaceFirstChar { it.uppercase(locale) }
+    private fun dp(value: Float): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics
+    ).toInt()
+
+    private fun text(
+        sizeSp: Float, color: Int, bold: Boolean = false,
+        gravity: Int = Gravity.CENTER
+    ): TextView {
+        return TextView(this).apply {
+            textSize = sizeSp
+            setTextColor(color)
+            this.gravity = gravity
+            if (bold) setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            else typeface = Typeface.SANS_SERIF
+        }
     }
 
-    private fun hideSystemUi() {
-        val decor = window.decorView
-        decor.systemUiVisibility = if (Build.VERSION.SDK_INT >= 19) {
-            (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
-        } else {
-            // API 16–18: sem modo imersivo; apenas fullscreen clássico.
-            (View.SYSTEM_UI_FLAG_LOW_PROFILE
-                or View.SYSTEM_UI_FLAG_FULLSCREEN)
+    private fun buildLayout(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.rgb(3, 4, 5))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         }
+
+        // Área principal: 80% da largura.
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -1, 8f)
+        }
+        dateView = text(20f, Color.rgb(214, 214, 214)).apply {
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            gravity = Gravity.CENTER
+        }
+        clockView = FlipClockView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 9f)
+        }
+        main.addView(dateView)
+        main.addView(clockView)
+        root.addView(main)
+
+        val divider = View(this).apply {
+            setBackgroundColor(Color.rgb(36, 38, 43))
+            layoutParams = LinearLayout.LayoutParams(dp(1f), -1).apply {
+                leftMargin = dp(8f)
+                rightMargin = dp(8f)
+                topMargin = dp(24f)
+                bottomMargin = dp(24f)
+            }
+        }
+        root.addView(divider)
+
+        // Painel meteorológico: 20% da largura.
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -1, 2f)
+            isClickable = true
+            setOnClickListener { showCitySearch() }
+        }
+        val current = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 9f)
+        }
+        cityView = text(13f, Color.rgb(163, 163, 163))
+        iconView = WeatherIconView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64f), dp(64f)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        tempView = text(52f, Color.rgb(245, 245, 245)).apply {
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        descView = text(14f, Color.rgb(245, 245, 245))
+        val secondaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        feelsView = text(13f, Color.rgb(245, 245, 245)).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        humidityView = text(13f, Color.rgb(245, 245, 245)).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        secondaryRow.addView(feelsView)
+        secondaryRow.addView(humidityView)
+        minMaxView = text(14f, Color.rgb(163, 163, 163))
+        updatedView = text(9f, Color.rgb(163, 163, 163))
+
+        current.addView(cityView)
+        current.addView(iconView)
+        current.addView(tempView)
+        current.addView(descView)
+        current.addView(secondaryRow)
+        current.addView(minMaxView)
+        current.addView(updatedView)
+        panel.addView(current)
+
+        forecastRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+        panel.addView(forecastRow)
+        root.addView(panel)
+
+        root.setOnLongClickListener {
+            showSettings()
+            true
+        }
+        return root
+    }
+
+    private fun updateClockAndDate() {
+        val locale = Locale("pt", "BR")
+        val cal = Calendar.getInstance()
+        val weekday = SimpleDateFormat("EEEE", locale).format(cal.time)
+        val month = SimpleDateFormat("MMMM", locale).format(cal.time)
+        val dateText = "$weekday | ${cal.get(Calendar.DAY_OF_MONTH)} de $month de " +
+            "${cal.get(Calendar.YEAR)}"
+        dateView.text = dateText.uppercase(locale)
+        // Tamanho proporcional à largura da tela (800x480 incluso).
+        val widthDp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
+        dateView.textSize = (widthDp * 0.8f / 26f).coerceIn(13f, 30f)
+        clockView.refresh()
+    }
+
+    private fun renderWeather(status: String?) {
+        val currentCity = city
+        val data = weather
+        if (currentCity == null) {
+            cityView.text = "CLIMA"
+            iconView.visibility = View.GONE
+            tempView.text = ""
+            descView.text = "Toque para\nescolher a cidade"
+            feelsView.text = ""
+            humidityView.text = ""
+            minMaxView.text = ""
+            updatedView.text = ""
+            forecastRow.removeAllViews()
+            return
+        }
+        cityView.text = currentCity.name.uppercase(Locale("pt", "BR"))
+        if (data == null) {
+            iconView.visibility = View.GONE
+            tempView.text = ""
+            descView.text = status ?: "Clima indisponível"
+            feelsView.text = ""
+            humidityView.text = ""
+            minMaxView.text = ""
+            updatedView.text = "Open-Meteo · CC BY 4.0"
+            forecastRow.removeAllViews()
+            return
+        }
+        iconView.visibility = View.VISIBLE
+        iconView.kind = weatherKind(data.weatherCode, data.isDay)
+        tempView.text = "${data.temperature.roundToInt()}°"
+        descView.text = weatherDescription(data.weatherCode, data.isDay)
+        feelsView.text = "Sensação\n${data.apparentTemperature.roundToInt()}°"
+        humidityView.text = "Umidade\n${data.humidity}%"
+        minMaxView.text = "${data.todayMin.roundToInt()}°  /  ${data.todayMax.roundToInt()}°"
+        val updated = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
+            .format(Date(data.fetchedAtMillis))
+        updatedView.text = (if (isStaleCache) "Dados salvos · $updated"
+            else "Atualizado $updated") + "\nOpen-Meteo · CC BY 4.0"
+
+        forecastRow.removeAllViews()
+        for (day in data.nextDays) {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
+            }
+            val dayLabel = text(10f, Color.rgb(163, 163, 163)).apply {
+                text = weekdayAbbrevPt(day.dateIso)
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val dayIcon = WeatherIconView(this).apply {
+                kind = weatherKind(day.weatherCode, true)
+                layoutParams = LinearLayout.LayoutParams(dp(18f), dp(18f))
+            }
+            val temps = text(12f, Color.rgb(245, 245, 245)).apply {
+                text = " ${day.tempMin.roundToInt()}°/${day.tempMax.roundToInt()}°"
+            }
+            row.addView(dayIcon)
+            row.addView(temps)
+            column.addView(dayLabel)
+            column.addView(row)
+            forecastRow.addView(column)
+        }
+    }
+
+    private fun refreshWeather(force: Boolean) {
+        val currentCity = city ?: return
+        val cached = weather
+        val age = if (cached == null) Long.MAX_VALUE
+            else System.currentTimeMillis() - cached.fetchedAtMillis
+        if (!force && cached != null && age < 30 * 60 * 1000L) {
+            isStaleCache = false
+            return
+        }
+        executor.execute {
+            try {
+                val raw = WeatherApi.fetchForecastRaw(applicationContext, currentCity)
+                val fetchedAt = System.currentTimeMillis()
+                val parsed = WeatherApi.parseForecast(raw, fetchedAt)
+                store.saveForecast(raw, fetchedAt)
+                handler.post {
+                    weather = parsed
+                    isStaleCache = false
+                    renderWeather(null)
+                }
+            } catch (e: Exception) {
+                handler.post {
+                    if (weather != null) {
+                        isStaleCache = true
+                        renderWeather(null)
+                    } else {
+                        renderWeather("Clima indisponível\nVerifique a conexão")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showSettings() {
+        val cityText = city?.let { "${it.name}, ${it.country}" } ?: "não selecionada"
+        AlertDialog.Builder(this)
+            .setTitle("FLIP")
+            .setMessage(
+                "Cidade do clima: $cityText\n\n" +
+                    "Dados meteorológicos: Open-Meteo (CC BY 4.0)\n" +
+                    "Sem cadastro, sem rastreamento."
+            )
+            .setPositiveButton("Alterar cidade") { _, _ -> showCitySearch() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun showCitySearch() {
+        val input = EditText(this).apply {
+            hint = "Nome da cidade"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            addView(input)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Cidade do clima")
+            .setView(container)
+            .setPositiveButton("Buscar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val query = input.text.toString().trim()
+                if (query.isEmpty()) return@setOnClickListener
+                Toast.makeText(this, "Buscando…", Toast.LENGTH_SHORT).show()
+                executor.execute {
+                    try {
+                        val results = WeatherApi.searchCities(applicationContext, query)
+                        handler.post {
+                            if (results.isEmpty()) {
+                                Toast.makeText(
+                                    this, "Cidade não encontrada.", Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                dialog.dismiss()
+                                showCityResults(results)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        handler.post {
+                            Toast.makeText(
+                                this,
+                                "Busca indisponível. Verifique a conexão.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showCityResults(results: List<City>) {
+        val labels = results.map {
+            listOf(it.name, it.region, it.country)
+                .filter { part -> part.isNotBlank() }.joinToString(", ")
+        }
+        val listView = ListView(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_list_item_1,
+                labels
+            )
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Escolha a cidade")
+            .setView(listView)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val selected = results[position]
+            store.saveCity(selected)
+            city = selected
+            weather = null
+            isStaleCache = false
+            renderWeather("Carregando clima…")
+            dialog.dismiss()
+            refreshWeather(true)
+        }
+        dialog.show()
     }
 }

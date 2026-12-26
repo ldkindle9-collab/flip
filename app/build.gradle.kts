@@ -11,8 +11,8 @@ android {
         applicationId = "com.deskclock.app"
         minSdk = 16
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.3.1-api16-spike"
+        versionCode = 100
+        versionName = "1.0.0-api16"
     }
 
     compileOptions {
