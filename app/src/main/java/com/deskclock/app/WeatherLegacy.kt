@@ -180,8 +180,17 @@ object SecureTls {
         override fun getSupportedCipherSuites(): Array<String> =
             delegate.supportedCipherSuites
         override fun createSocket(): Socket = enable(delegate.createSocket())
-        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
-            enable(delegate.createSocket(s, host, port, autoClose))
+        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket {
+            val socket = delegate.createSocket(s, host, port, autoClose)
+            // SNI no API 16: método interno do socket OpenSSL/Conscrypt.
+            try {
+                val method = socket.javaClass.getMethod("setHostname", String::class.java)
+                method.invoke(socket, host)
+            } catch (e: Exception) {
+                // Sem SNI disponível; validação de certificado continua ativa.
+            }
+            return enable(socket)
+        }
         override fun createSocket(host: String, port: Int): Socket =
             enable(delegate.createSocket(host, port))
         override fun createSocket(

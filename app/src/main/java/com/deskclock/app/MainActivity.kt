@@ -11,6 +11,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -66,9 +67,16 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_FULLSCREEN
+        )
         store = WeatherStore(this)
-        city = store.loadCity()
+        city = store.loadCity() ?: City(
+            "Campo Grande", "Mato Grosso do Sul", "Brasil",
+            -20.44278, -54.64639
+        ).also { store.saveCity(it) }
         weather = store.loadCached()
         setContentView(buildLayout())
         renderWeather(null)
@@ -77,6 +85,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemBars()
         handler.post(tick)
         handler.post(weatherTick)
     }
@@ -408,5 +417,17 @@ class MainActivity : Activity() {
             refreshWeather(true)
         }
         dialog.show()
+    }
+
+    private fun hideSystemBars() {
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LOW_PROFILE
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
     }
 }
